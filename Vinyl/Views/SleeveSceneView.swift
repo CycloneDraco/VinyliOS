@@ -42,7 +42,8 @@ struct SleeveSceneView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let layout = SleeveLayout(size: geo.size, captionSpace: prefs.showTrackInfo ? min(76, geo.size.height * 0.13) : 0)
+            let lineSpace = showsLine ? min(64, geo.size.height * 0.09) : 0
+            let layout = SleeveLayout(size: geo.size, captionSpace: (prefs.showTrackInfo ? min(76, geo.size.height * 0.13) : 0) + lineSpace)
             ZStack(alignment: .topLeading) {
                 background
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -53,6 +54,17 @@ struct SleeveSceneView: View {
 
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     tonearm(layout, date: context.date)
+                }
+
+                if showsLyrics && prefs.lyricsMode == .line {
+                    LyricLineView(store: lyrics, position: displayedPosition(at:))
+                        .font(.system(size: min(30, max(16, layout.sleeve * 0.045)), weight: .bold))
+                        .foregroundStyle(prefs.sleeveBackground == .light ? Color.black : Color.white)
+                        .shadow(color: prefs.sleeveBackground == .light ? .clear : .black.opacity(0.35), radius: 4)
+                        .frame(width: layout.line.width, height: layout.line.height, alignment: .leading)
+                        .position(x: layout.line.midX, y: layout.line.midY)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                 }
 
                 if prefs.showTrackInfo {
@@ -66,8 +78,8 @@ struct SleeveSceneView: View {
         }
         .ignoresSafeArea()
         .task(id: artworkKey) { await loadArtwork() }
-        .task(id: prefs.showLyrics ? nowPlaying.now.track?.id ?? "" : nil) {
-            if prefs.showLyrics { await lyrics.load(for: nowPlaying.now.track) }
+        .task(id: prefs.lyricsMode == .off ? nil : nowPlaying.now.track?.id ?? "") {
+            if prefs.lyricsMode != .off { await lyrics.load(for: nowPlaying.now.track) }
         }
         .onAppear { updateSpin() }
         .onChange(of: spinTarget) { _, _ in updateSpin() }
@@ -130,8 +142,8 @@ struct SleeveSceneView: View {
                 .scaledToFill()
                 .frame(width: layout.sleeve, height: layout.sleeve)
                 // With lyrics on, the cover softens into their backdrop.
-                .blur(radius: showsLyrics ? layout.sleeve * 0.04 : 0, opaque: true)
-                .overlay(Color.black.opacity(showsLyrics ? 0.5 : 0))
+                .blur(radius: showsSheet ? layout.sleeve * 0.04 : 0, opaque: true)
+                .overlay(Color.black.opacity(showsSheet ? 0.5 : 0))
                 .clipped()
                 .transition(.opacity)
                 .id(loadedArtworkKey)
@@ -145,7 +157,7 @@ struct SleeveSceneView: View {
         .animation(.easeInOut(duration: 0.6), value: loadedArtworkKey)
         // Outside the shadowed layer, so scrolling lyrics don't re-blur the shadow.
         .overlay(alignment: .topLeading) {
-            if showsLyrics {
+            if showsSheet {
                 LyricsView(store: lyrics, sleeve: layout.sleeve, position: displayedPosition(at:), seek: commitSeek(to:))
                     .foregroundStyle(.white)
                     .frame(width: layout.lyrics.width, height: layout.lyrics.height)
@@ -153,12 +165,15 @@ struct SleeveSceneView: View {
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.35), value: showsLyrics)
+        .animation(.easeInOut(duration: 0.35), value: showsSheet)
         .position(layout.sleeveCenter)
         .accessibilityLabel(nowPlaying.now.track.map { "Album cover for \($0.album)" } ?? "Album cover")
     }
 
-    private var showsLyrics: Bool { prefs.showLyrics && nowPlaying.now.track != nil }
+    private var showsLyrics: Bool { prefs.lyricsMode != .off && nowPlaying.now.track != nil }
+    private var showsSheet: Bool { showsLyrics && prefs.lyricsMode == .sheet }
+    /// Room is kept for the line even between songs, so the cover doesn't jump.
+    private var showsLine: Bool { prefs.lyricsMode == .line }
 
     // MARK: Record
 
@@ -673,6 +688,8 @@ struct SleeveLayout {
     let armLength: CGFloat
     /// The part of the sleeve the record leaves uncovered, in the sleeve's own coordinates.
     let lyrics: CGRect
+    /// One line of lyrics, just below the cover and record.
+    let line: CGRect
 
     init(size: CGSize, captionSpace: CGFloat) {
         let w = size.width
@@ -697,6 +714,11 @@ struct SleeveLayout {
         disc = sleeve
         pivot = CGPoint(x: discCenter.x + 0.56 * disc, y: discCenter.y - 0.38 * disc)
         armLength = 0.66 * disc
+        // In portrait the record hangs below the cover, so "below" means below both.
+        let left = sleeveCenter.x - sleeve / 2
+        let right = max(sleeveCenter.x, discCenter.x) + sleeve / 2
+        let lineHeight = max(30, sleeve * 0.07)
+        line = CGRect(x: left, y: discCenter.y + disc / 2 + min(20, sleeve * 0.025), width: right - left, height: lineHeight)
     }
 
     var outerGroove: CGFloat { disc * 0.462 }

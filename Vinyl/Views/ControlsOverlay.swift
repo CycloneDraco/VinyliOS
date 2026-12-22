@@ -14,17 +14,6 @@ struct ControlsOverlay: View {
         VStack {
             HStack(spacing: 12) {
                 Spacer()
-                if prefs.scene == .sleeve {
-                    Button(action: { interacted(); prefs.showLyrics.toggle() }) {
-                        Label("Lyrics", systemImage: "quote.bubble.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .foregroundStyle(prefs.showLyrics ? Color.black : Color.white)
-                            .background(prefs.showLyrics ? AnyShapeStyle(.white) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
-                    }
-                    .accessibilityAddTraits(prefs.showLyrics ? .isSelected : [])
-                }
                 Button(action: { interacted(); openCrate() }) {
                     Label("Crate", systemImage: "square.grid.2x2.fill")
                         .font(.headline)
@@ -71,6 +60,15 @@ struct ControlsOverlay: View {
                     transportButton("forward.fill", label: "Next") { await nowPlaying.perform(.next) }
                 }
                 .disabled(nowPlaying.now.track == nil && nowPlaying.activeSource == nil && !nowPlaying.hasAnySource)
+
+                if prefs.scene == .sleeve {
+                    Picker("Lyrics", selection: $prefs.lyricsMode) {
+                        ForEach(LyricsMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 320)
+                    .onChange(of: prefs.lyricsMode) { _, _ in interacted() }
+                }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 18)

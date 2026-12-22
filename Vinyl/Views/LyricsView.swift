@@ -57,6 +57,34 @@ struct LyricsView: View {
     }
 }
 
+/// Only the line being sung. Shows nothing when the song has no timed lyrics.
+struct LyricLineView: View {
+    @ObservedObject var store: LyricsStore
+    let position: (Date) -> TimeInterval?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if case .synced(let lines) = store.content {
+            TimelineView(.periodic(from: .now, by: 0.2)) { context in
+                let index = LyricsView.index(in: lines, at: position(context.date) ?? 0)
+                ZStack(alignment: .leading) {
+                    if lines.indices.contains(index) {
+                        Text(verbatim: lines[index].text.isEmpty ? "♪" : lines[index].text)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.55)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(index)
+                            .transition(reduceMotion ? .opacity : .asymmetric(
+                                insertion: .offset(y: 10).combined(with: .opacity),
+                                removal: .offset(y: -10).combined(with: .opacity)))
+                    }
+                }
+                .animation(.easeOut(duration: 0.28), value: index)
+            }
+        }
+    }
+}
+
 private struct SyncedLines: View, Equatable {
     let lines: [LyricLine]
     let current: Int

@@ -47,6 +47,24 @@ enum VinylScene: String, CaseIterable, Identifiable {
 }
 
 
+/// What the Sleeve scene does with lyrics.
+enum LyricsMode: String, CaseIterable, Identifiable {
+    /// Just the cover.
+    case off
+    /// The cover, with the line being sung underneath.
+    case line
+    /// The sleeve becomes a full lyric sheet.
+    case sheet
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: return "Cover"
+        case .line: return "Line"
+        case .sheet: return "Lyrics"
+        }
+    }
+}
+
 enum SleeveBackground: String, CaseIterable, Identifiable {
     case album, cover, light, dark
     var id: String { rawValue }
@@ -105,8 +123,7 @@ final class Preferences: ObservableObject {
     @Published var labelStyle: LabelStyle { didSet { defaults.set(labelStyle.rawValue, forKey: Keys.labelStyle) } }
     @Published var sleeveBackground: SleeveBackground { didSet { defaults.set(sleeveBackground.rawValue, forKey: Keys.background) } }
     @Published var vinylStyle: VinylStyle { didSet { defaults.set(vinylStyle.rawValue, forKey: Keys.vinylStyle); WidgetBridge.publish() } }
-    /// The sleeve shows the song's lyrics, following along.
-    @Published var showLyrics: Bool { didSet { defaults.set(showLyrics, forKey: Keys.lyrics) } }
+    @Published var lyricsMode: LyricsMode { didSet { defaults.set(lyricsMode.rawValue, forKey: Keys.lyrics) } }
     @Published var showTrackInfo: Bool { didSet { defaults.set(showTrackInfo, forKey: Keys.trackInfo) } }
     @Published var spinWhenIdle: Bool { didSet { defaults.set(spinWhenIdle, forKey: Keys.idleSpin) } }
 
@@ -153,7 +170,7 @@ final class Preferences: ObservableObject {
         sleeveBackground = SleeveBackground(rawValue: defaults.string(forKey: Keys.background) ?? "") ?? .album
         vinylStyle = VinylStyle(rawValue: defaults.string(forKey: Keys.vinylStyle) ?? "") ?? .automatic
         showTrackInfo = defaults.bool(forKey: Keys.trackInfo)
-        showLyrics = defaults.bool(forKey: Keys.lyrics)
+        lyricsMode = LyricsMode(rawValue: defaults.string(forKey: Keys.lyrics) ?? "") ?? .line
         spinWhenIdle = defaults.bool(forKey: Keys.idleSpin)
         keepAwake = defaults.bool(forKey: Keys.keepAwake)
         dimming = defaults.double(forKey: Keys.dimming)
@@ -173,7 +190,7 @@ final class Preferences: ObservableObject {
         static let background = "sleeveBackground"
         static let vinylStyle = "vinylStyle"
         static let trackInfo = "showTrackInfo"
-        static let lyrics = "showLyrics"
+        static let lyrics = "lyricsMode"
         static let idleSpin = "spinWhenIdle"
         static let keepAwake = "keepAwake"
         static let dimming = "dimming"
