@@ -105,6 +105,8 @@ final class Preferences: ObservableObject {
     @Published var labelStyle: LabelStyle { didSet { defaults.set(labelStyle.rawValue, forKey: Keys.labelStyle) } }
     @Published var sleeveBackground: SleeveBackground { didSet { defaults.set(sleeveBackground.rawValue, forKey: Keys.background) } }
     @Published var vinylStyle: VinylStyle { didSet { defaults.set(vinylStyle.rawValue, forKey: Keys.vinylStyle); WidgetBridge.publish() } }
+    /// The sleeve shows the song's lyrics, following along.
+    @Published var showLyrics: Bool { didSet { defaults.set(showLyrics, forKey: Keys.lyrics) } }
     @Published var showTrackInfo: Bool { didSet { defaults.set(showTrackInfo, forKey: Keys.trackInfo) } }
     @Published var spinWhenIdle: Bool { didSet { defaults.set(spinWhenIdle, forKey: Keys.idleSpin) } }
 
@@ -151,6 +153,7 @@ final class Preferences: ObservableObject {
         sleeveBackground = SleeveBackground(rawValue: defaults.string(forKey: Keys.background) ?? "") ?? .album
         vinylStyle = VinylStyle(rawValue: defaults.string(forKey: Keys.vinylStyle) ?? "") ?? .automatic
         showTrackInfo = defaults.bool(forKey: Keys.trackInfo)
+        showLyrics = defaults.bool(forKey: Keys.lyrics)
         spinWhenIdle = defaults.bool(forKey: Keys.idleSpin)
         keepAwake = defaults.bool(forKey: Keys.keepAwake)
         dimming = defaults.double(forKey: Keys.dimming)
@@ -170,6 +173,7 @@ final class Preferences: ObservableObject {
         static let background = "sleeveBackground"
         static let vinylStyle = "vinylStyle"
         static let trackInfo = "showTrackInfo"
+        static let lyrics = "showLyrics"
         static let idleSpin = "spinWhenIdle"
         static let keepAwake = "keepAwake"
         static let dimming = "dimming"

@@ -13,8 +13,11 @@ struct CrateItem: Identifiable, Equatable {
     var title: String
     var artist: String
     var cover: Cover
-    /// `Track.albumURI`; nil for albums played before Vinyl recorded it.
+    /// `Track.albumURI` or `spotify:playlist:…`; nil for albums played before
+    /// Vinyl recorded it.
     var uri: String?
+
+    var isPlaylist: Bool { uri?.hasPrefix("spotify:playlist:") ?? false }
 }
 
 /// The record crate: albums standing on a shelf you flick through, Cover
@@ -61,7 +64,7 @@ struct CrateView: View {
             .navigationTitle("Crate")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .searchable(text: $search, prompt: "Albums or artists")
+            .searchable(text: $search, prompt: "Search")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -146,7 +149,7 @@ struct CrateView: View {
         if shelf == .library && !spotify.canReadLibrary {
             EmptyShelf(symbol: "lock.open",
                        title: "Allow access to your library",
-                       message: "Vinyl needs one more permission to show the albums saved in your Spotify library. Reconnect Spotify to grant it.") {
+                       message: "Vinyl needs one more permission to show your Spotify playlists and saved albums. Reconnect Spotify to grant it.") {
                 Button {
                     Task {
                         await spotify.connect()
@@ -185,16 +188,16 @@ struct CrateView: View {
     @ViewBuilder
     private var emptyState: some View {
         if shelf == .library {
-            if library.isLoading {
+            if library.isLoading || (library.hasMore && library.error == nil) {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let error = library.error {
                 EmptyShelf(symbol: "exclamationmark.triangle", title: "Couldn't load your library", message: error) {
                     Button("Try Again") { Task { await library.loadMore() } }
                 }
             } else if !search.isEmpty {
-                EmptyShelf(symbol: "magnifyingglass", title: "No matches", message: "None of your saved albums match “\(search)”.")
+                EmptyShelf(symbol: "magnifyingglass", title: "No matches", message: "None of your playlists or saved albums match “\(search)”.")
             } else {
-                EmptyShelf(symbol: "heart", title: "No saved albums", message: "Albums you save in Spotify show up here.")
+                EmptyShelf(symbol: "heart", title: "Nothing saved yet", message: "Playlists and albums you save in Spotify show up here.")
             }
         } else if !search.isEmpty {
             EmptyShelf(symbol: "magnifyingglass", title: "No matches", message: "Nothing you've played matches “\(search)”.")
@@ -409,7 +412,9 @@ struct ShelfCarousel: View {
 
     var body: some View {
         GeometryReader { geo in
-            let size = min(geo.size.height * 0.66, geo.size.width * 0.42, 460)
+            // At least 1: while the screen is being set up its size can be zero,
+            // and dividing by that below would crash.
+            let size = max(1, min(geo.size.height * 0.66, geo.size.width * 0.42, 460))
             let position = motion.position
             // Past the neighbours, albums sit 0.2 sleeves apart; build only as
             // many as reach the screen edge (they fade out by 6.5 anyway).
@@ -418,8 +423,9 @@ struct ShelfCarousel: View {
             let high = min(items.count - 1, Int(position.rounded(.up)) + reach)
             ZStack {
                 if low <= high {
-                    ForEach(low...high, id: \.self) { index in
-                        let item = items[index]
+                    // Identified by album, not by position: a position's view
+                    // would carry the previous shelf's cover over to a new album.
+                    ForEach(Array(zip(low...high, items[low...high])), id: \.1.id) { index, item in
                         let offset = CGFloat(index) - position
                         ShelfCover(item: item, size: size, playing: item.uri != nil && item.uri == playingURI)
                             .matchedGeometryEffect(id: item.id, in: namespace, isSource: openID != item.id)
@@ -547,22 +553,28 @@ struct Backdrop: View {
     let item: CrateItem?
 
     var body: some View {
-        ZStack {
-            Color.black
-            if let item {
-                CoverImage(cover: item.cover)
-                    .scaledToFill()
-                    .blur(radius: 80, opaque: true)
-                    .saturation(1.3)
-                    .opacity(0.75)
-                    .id(item.id)
-                    .transition(.opacity)
+        // The cover is an overlay so that filling the screen can't enlarge the
+        // layout: a square cover is taller than a landscape iPad, and used to
+        // push the title and buttons off the bottom.
+        Color.black
+            .overlay {
+                if let item {
+                    CoverImage(cover: item.cover)
+                        .scaledToFill()
+                        .blur(radius: 80, opaque: true)
+                        .saturation(1.3)
+                        .opacity(0.75)
+                        .id(item.id)
+                        .transition(.opacity)
+                }
             }
-            LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
-        }
-        .animation(.easeInOut(duration: 0.5), value: item?.id)
-        .ignoresSafeArea()
-        .allowsHitTesting(false)
+            .overlay {
+                LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
+            }
+            .clipped()
+            .animation(.easeInOut(duration: 0.5), value: item?.id)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
     }
 }
 
@@ -657,7 +669,7 @@ struct AlbumDetailView: View {
             Button {
                 play(from: nil)
             } label: {
-                Label(starting == "" ? "Starting…" : "Play Album", systemImage: "play.fill")
+                Label(starting == "" ? "Starting…" : (item.isPlaylist ? "Play Playlist" : "Play Album"), systemImage: "play.fill")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
@@ -740,10 +752,20 @@ struct AlbumDetailView: View {
             return
         }
         do {
-            detail = try await nowPlaying.albumDetail(uri: uri)
+            detail = try await nowPlaying.albumDetail(uri: uri, title: item.title, artist: item.artist)
             if detail == nil { loadError = "This album isn't in your Apple Music library any more." }
+        } catch where item.isPlaylist && Self.isWithheld(error) {
+            loadError = "Spotify doesn't share this playlist's songs with other apps. You can still play it."
         } catch {
             loadError = error.localizedDescription
+        }
+    }
+
+    /// Spotify answers 403 or 404 for the contents of playlists it won't share.
+    private static func isWithheld(_ error: Error) -> Bool {
+        switch error {
+        case SpotifyAPIError.forbidden, SpotifyAPIError.http(404, _): return true
+        default: return false
         }
     }
 
@@ -914,44 +936,78 @@ extension EmptyShelf where Actions == EmptyView {
 
 // MARK: - Spotify library
 
-/// Saved albums, fetched a page at a time and kept for the session.
+/// Playlists, then saved albums, fetched a page at a time and kept for the session.
 @MainActor
 final class SpotifyLibrary: ObservableObject {
     static let shared = SpotifyLibrary()
 
     @Published private(set) var albums: [SpotifyAlbum] = []
-    @Published private(set) var total: Int?
     @Published private(set) var isLoading = false
+    @Published private(set) var hasMore = true
     @Published var error: String?
 
-    private var nextOffset = 0
+    private enum Stage { case playlists, savedAlbums }
+    private var stage = Stage.playlists
+    private var offset = 0
     private let pageSize = 50
-
-    var hasMore: Bool { total.map { nextOffset < $0 } ?? true }
+    private var loading: Task<Void, Never>?
 
     func reset() {
+        loading?.cancel()
+        loading = nil
         albums = []
-        total = nil
-        nextOffset = 0
+        stage = .playlists
+        offset = 0
+        hasMore = true
+        isLoading = false
         error = nil
     }
 
+    /// Loads the next stretch. The work belongs to the library, not to the view
+    /// that asked: SwiftUI cancels a view's tasks when it redraws or switches
+    /// shelf, which used to kill the request and leave a "cancelled" error.
     func loadMore() async {
-        guard !isLoading, hasMore else { return }
+        if let loading { return await loading.value }
+        guard hasMore else { return }
+        let task = Task { await load() }
+        loading = task
+        await task.value
+    }
+
+    private func load() async {
         isLoading = true
         error = nil
-        defer { isLoading = false }
         do {
-            let page = try await SpotifyAPI.shared.savedAlbums(offset: nextOffset, limit: pageSize)
-            let known = Set(albums.map(\.id))
-            albums += page.albums.filter { !known.contains($0.id) }
-            total = page.total
-            nextOffset += pageSize
-        } catch SpotifyAPIError.forbidden(let message) where message.localizedCaseInsensitiveContains("scope") {
-            // The login predates library access.
-            error = "Spotify didn't allow Vinyl to read your library. Reconnect Spotify in Settings and try again."
+            // A short playlist list rolls straight on into saved albums.
+            let goal = albums.count + 20
+            while hasMore, albums.count < goal {
+                let items: [SpotifyAlbum], count: Int, total: Int
+                switch stage {
+                case .playlists:
+                    (items, count, total) = try await SpotifyAPI.shared.playlists(offset: offset, limit: pageSize)
+                case .savedAlbums:
+                    let page = try await SpotifyAPI.shared.savedAlbums(offset: offset, limit: pageSize)
+                    (items, count, total) = (page.albums, pageSize, page.total)
+                }
+                // `reset()` ran meanwhile (sign-out, reconnect): drop this result.
+                if Task.isCancelled { return }
+                let known = Set(albums.map(\.id))
+                albums += items.filter { !known.contains($0.id) }
+                offset += count
+                if count == 0 || offset >= total {
+                    if stage == .playlists { stage = .savedAlbums; offset = 0 } else { hasMore = false }
+                }
+            }
         } catch {
-            self.error = error.localizedDescription
+            if Task.isCancelled { return }
+            if case SpotifyAPIError.forbidden(let message) = error, message.localizedCaseInsensitiveContains("scope") {
+                // The login predates library access.
+                self.error = "Spotify didn't allow Vinyl to read your library. Reconnect Spotify in Settings and try again."
+            } else {
+                self.error = error.localizedDescription
+            }
         }
+        isLoading = false
+        loading = nil
     }
 }

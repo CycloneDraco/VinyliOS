@@ -16,6 +16,8 @@ struct SleeveSceneView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
+    @ObservedObject private var lyrics = LyricsStore.shared
+
     @State private var artwork: UIImage?
     /// Which artwork `artwork` and `palette` currently reflect.
     @State private var loadedArtworkKey = ""
@@ -64,6 +66,9 @@ struct SleeveSceneView: View {
         }
         .ignoresSafeArea()
         .task(id: artworkKey) { await loadArtwork() }
+        .task(id: prefs.showLyrics ? nowPlaying.now.track?.id ?? "" : nil) {
+            if prefs.showLyrics { await lyrics.load(for: nowPlaying.now.track) }
+        }
         .onAppear { updateSpin() }
         .onChange(of: spinTarget) { _, _ in updateSpin() }
         .onChange(of: nowPlaying.now) { _, now in
@@ -124,6 +129,9 @@ struct SleeveSceneView: View {
                 .resizable()
                 .scaledToFill()
                 .frame(width: layout.sleeve, height: layout.sleeve)
+                // With lyrics on, the cover softens into their backdrop.
+                .blur(radius: showsLyrics ? layout.sleeve * 0.04 : 0, opaque: true)
+                .overlay(Color.black.opacity(showsLyrics ? 0.5 : 0))
                 .clipped()
                 .transition(.opacity)
                 .id(loadedArtworkKey)
@@ -135,9 +143,22 @@ struct SleeveSceneView: View {
         .clipShape(RoundedRectangle(cornerRadius: layout.sleeve * 0.008, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: layout.sleeve * 0.03, x: 0, y: layout.sleeve * 0.015)
         .animation(.easeInOut(duration: 0.6), value: loadedArtworkKey)
+        // Outside the shadowed layer, so scrolling lyrics don't re-blur the shadow.
+        .overlay(alignment: .topLeading) {
+            if showsLyrics {
+                LyricsView(store: lyrics, sleeve: layout.sleeve, position: displayedPosition(at:), seek: commitSeek(to:))
+                    .foregroundStyle(.white)
+                    .frame(width: layout.lyrics.width, height: layout.lyrics.height)
+                    .offset(x: layout.lyrics.minX, y: layout.lyrics.minY)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.35), value: showsLyrics)
         .position(layout.sleeveCenter)
         .accessibilityLabel(nowPlaying.now.track.map { "Album cover for \($0.album)" } ?? "Album cover")
     }
+
+    private var showsLyrics: Bool { prefs.showLyrics && nowPlaying.now.track != nil }
 
     // MARK: Record
 
@@ -650,6 +671,8 @@ struct SleeveLayout {
     let discCenter: CGPoint
     let pivot: CGPoint
     let armLength: CGFloat
+    /// The part of the sleeve the record leaves uncovered, in the sleeve's own coordinates.
+    let lyrics: CGRect
 
     init(size: CGSize, captionSpace: CGFloat) {
         let w = size.width
@@ -661,6 +684,7 @@ struct SleeveLayout {
             sleeve = s
             sleeveCenter = CGPoint(x: left + s / 2, y: h / 2)
             discCenter = CGPoint(x: left + 1.17 * s, y: h / 2)
+            lyrics = CGRect(x: 0.06 * s, y: 0.03 * s, width: 0.59 * s, height: 0.94 * s)
         } else {
             let s = min(w * 0.70, h * 0.9 / 1.67)
             let top = (h - 1.67 * s) / 2
@@ -668,6 +692,7 @@ struct SleeveLayout {
             sleeve = s
             sleeveCenter = CGPoint(x: x, y: top + s / 2)
             discCenter = CGPoint(x: x, y: top + 1.17 * s)
+            lyrics = CGRect(x: 0.06 * s, y: 0.03 * s, width: 0.88 * s, height: 0.6 * s)
         }
         disc = sleeve
         pivot = CGPoint(x: discCenter.x + 0.56 * disc, y: discCenter.y - 0.38 * disc)

@@ -198,6 +198,77 @@ final class SpotifyAPI {
         )
     }
 
+    /// One page of the user's playlists (their own and followed), in Spotify's order.
+    /// `count` is how many the page held, including any skipped.
+    func playlists(offset: Int, limit: Int = 50) async throws -> (items: [SpotifyAlbum], count: Int, total: Int) {
+        let (data, _) = try await send("GET", "me/playlists", query: [
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "offset", value: String(offset)),
+        ])
+        struct Playlist: Decodable {
+            struct Owner: Decodable { let display_name: String? }
+            let uri: String
+            let name: String
+            let images: [PlayerReply.Image]?
+            let owner: Owner?
+        }
+        // Spotify leaves nulls where a playlist is no longer available.
+        struct Page: Decodable { let items: [Playlist?]; let total: Int }
+        let page = try JSONDecoder().decode(Page.self, from: data)
+        let items = page.items.compactMap { $0 }.map { playlist in
+            SpotifyAlbum(
+                uri: playlist.uri,
+                title: playlist.name.isEmpty ? "Untitled Playlist" : playlist.name,
+                artist: playlist.owner?.display_name.map { "Playlist by \($0)" } ?? "Playlist",
+                artworkURL: Self.gridCover(playlist.images)
+            )
+        }
+        return (items, page.items.count, page.total)
+    }
+
+    /// A playlist's songs (up to 500). Spotify doesn't share the contents of
+    /// its own playlists with other apps; those throw `.forbidden` or a 404.
+    func playlist(uri: String, title: String, owner: String) async throws -> AlbumDetail {
+        let id = String(uri.split(separator: ":").last ?? "")
+        struct Artist: Decodable { let name: String }
+        struct Song: Decodable {
+            let uri: String?
+            let name: String?
+            let duration_ms: Int?
+            let artists: [Artist]?
+        }
+        struct Entry: Decodable { let item: Song? }
+        struct Page: Decodable { let items: [Entry]; let next: String? }
+        var tracks: [AlbumTrack] = []
+        var seen = Set<String>()
+        var offset = 0
+        var more = true
+        while more, offset < 500 {
+            let (data, _) = try await send("GET", "playlists/\(id)/items", query: [
+                URLQueryItem(name: "limit", value: "50"),
+                URLQueryItem(name: "offset", value: String(offset)),
+            ])
+            let page = try JSONDecoder().decode(Page.self, from: data)
+            for (index, entry) in page.items.enumerated() {
+                // Skip removed songs, and repeats (a song can be added twice).
+                guard let song = entry.item, let uri = song.uri, let name = song.name, seen.insert(uri).inserted else { continue }
+                tracks.append(AlbumTrack(
+                    id: uri, number: offset + index + 1, disc: 1, title: name,
+                    artist: song.artists.map { $0.map(\.name).joined(separator: ", ") },
+                    duration: Double(song.duration_ms ?? 0) / 1000
+                ))
+            }
+            offset += page.items.count
+            more = page.next != nil && !page.items.isEmpty
+        }
+        return AlbumDetail(title: title, artist: owner, year: nil, tracks: tracks)
+    }
+
+    /// ~300 px is plenty for the shelf.
+    private static func gridCover(_ images: [PlayerReply.Image]?) -> URL? {
+        (images ?? []).min { abs(($0.width ?? 640) - 300) < abs(($1.width ?? 640) - 300) }.flatMap { URL(string: $0.url) }
+    }
+
     /// One page of the user's saved albums, newest first.
     func savedAlbums(offset: Int, limit: Int = 50) async throws -> (albums: [SpotifyAlbum], total: Int) {
         let (data, _) = try await send("GET", "me/albums", query: [
@@ -212,14 +283,11 @@ final class SpotifyAPI {
         let page = try JSONDecoder().decode(Page.self, from: data)
         let albums = page.items.compactMap { saved -> SpotifyAlbum? in
             guard let uri = saved.album.uri else { return nil }
-            let images = saved.album.images ?? []
-            // ~300 px is plenty for a grid cell.
-            let cover = images.min { abs(($0.width ?? 640) - 300) < abs(($1.width ?? 640) - 300) }
             return SpotifyAlbum(
                 uri: uri,
                 title: saved.album.name,
                 artist: (saved.album.artists ?? []).map(\.name).joined(separator: ", "),
-                artworkURL: cover.flatMap { URL(string: $0.url) }
+                artworkURL: Self.gridCover(saved.album.images)
             )
         }
         return (albums, page.total)
@@ -283,6 +351,9 @@ final class SpotifyAPI {
             if detail?.reason == "PREMIUM_REQUIRED" { throw SpotifyAPIError.premiumRequired }
             let message = [detail?.message, detail?.reason.map { "(\($0))" }].compactMap { $0 }.joined(separator: " ")
             throw SpotifyAPIError.forbidden(message.isEmpty ? "403 with no reason given" : message)
+        case 404 where method == "GET":
+            // Only player commands mean "no device" by a 404.
+            throw SpotifyAPIError.http(404, detail?.message)
         case 404:
             throw SpotifyAPIError.noActiveDevice
         case 429:
@@ -338,7 +409,7 @@ final class SpotifyAPI {
     }
 }
 
-/// A saved album in the user's Spotify library.
+/// A saved album or a playlist in the user's Spotify library.
 struct SpotifyAlbum: Identifiable, Equatable {
     var uri: String
     var title: String

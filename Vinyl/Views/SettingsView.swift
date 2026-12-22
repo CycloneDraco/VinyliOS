@@ -138,10 +138,11 @@ struct SettingsView: View {
                 ForEach(SleeveBackground.allCases) { Text($0.title).tag($0) }
             }
             Toggle("Show Song and Artist", isOn: $prefs.showTrackInfo)
+            Toggle("Show Lyrics", isOn: $prefs.showLyrics)
         } header: {
             Text("Sleeve")
         } footer: {
-            Text("Coloured records are pressed in each album's own colours. Match the Album picks a different pressing per album, like a real shelf. Tap the record to play or pause, turn it to move through the song, or pick up the tonearm and drop it where you want to listen.")
+            Text("Coloured records are pressed in each album's own colours. Match the Album picks a different pressing per album, like a real shelf. Tap the record to play or pause, turn it to move through the song, or pick up the tonearm and drop it where you want to listen. Lyrics come from LRCLIB, a free community database; while they're on, Vinyl sends it each song's title and artist.")
         }
     }
 

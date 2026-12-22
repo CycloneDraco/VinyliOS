@@ -30,12 +30,16 @@ There are no usage limits or accounts beyond your own Spotify login.
 - **Controls**: tap the screen to show them, tap the record to play or pause,
   swipe sideways to skip, and drag the progress bar to seek.
 - **Crate**: a 3D shelf you flick through, Cover Flow style, of the albums
-  you've played in Vinyl (up to 300) and your saved Spotify albums, with
+  you've played in Vinyl (up to 300), and your Spotify playlists and saved albums, with
   search. Tap the album in front to open it and see its songs; tap a song to
   play from there. Starting Spotify albums needs Premium.
 - **Always-on display**: keeps the screen awake, dims for night-time, shows an
   optional clock, and nudges the image every few minutes to protect OLED
   screens from burn-in.
+- **Lyrics**: the sleeve becomes a lyric sheet that follows the song; tap a
+  line to play from it. They come from [LRCLIB](https://lrclib.net), a free
+  community database, which is sent each song's title and artist while lyrics
+  are on.
 - **Widgets**: small to extra large on the Home Screen (with play, pause and
   skip), plus Lock Screen and StandBy. They show the cover and its record in
   the album's colours, check Spotify themselves while Vinyl is closed, and can

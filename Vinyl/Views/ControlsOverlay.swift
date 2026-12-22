@@ -3,6 +3,7 @@ import SwiftUI
 /// Track info, a scrubber and transport buttons. Appears on tap, hides itself.
 struct ControlsOverlay: View {
     @EnvironmentObject private var nowPlaying: NowPlayingService
+    @EnvironmentObject private var prefs: Preferences
     let visible: Bool
     let openCrate: () -> Void
     let openSettings: () -> Void
@@ -13,6 +14,17 @@ struct ControlsOverlay: View {
         VStack {
             HStack(spacing: 12) {
                 Spacer()
+                if prefs.scene == .sleeve {
+                    Button(action: { interacted(); prefs.showLyrics.toggle() }) {
+                        Label("Lyrics", systemImage: "quote.bubble.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .foregroundStyle(prefs.showLyrics ? Color.black : Color.white)
+                            .background(prefs.showLyrics ? AnyShapeStyle(.white) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                    }
+                    .accessibilityAddTraits(prefs.showLyrics ? .isSelected : [])
+                }
                 Button(action: { interacted(); openCrate() }) {
                     Label("Crate", systemImage: "square.grid.2x2.fill")
                         .font(.headline)

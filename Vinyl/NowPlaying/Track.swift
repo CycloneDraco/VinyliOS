@@ -62,10 +62,10 @@ struct PlayerSnapshot: Equatable {
         return p
     }
 
-    /// Same track, state and (extrapolated) position within a second.
+    /// Same track, state and (extrapolated) position, closely enough for lyrics to stay in time.
     func isClose(to other: PlayerSnapshot) -> Bool {
         track == other.track && state == other.state && device == other.device
-            && abs(position(at: Date()) - other.position(at: Date())) < 1.0
+            && abs(position(at: Date()) - other.position(at: Date())) < 0.4
     }
 }
 

@@ -306,7 +306,11 @@ final class NowPlayingService: ObservableObject {
     }
 
     /// An album's tracklist. `uri` is a `Track.albumURI`.
-    func albumDetail(uri: String) async throws -> AlbumDetail? {
+    /// Playlists work too; `title` and `artist` are what the shelf already shows.
+    func albumDetail(uri: String, title: String, artist: String) async throws -> AlbumDetail? {
+        if uri.hasPrefix("spotify:playlist:") {
+            return try await SpotifyAPI.shared.playlist(uri: uri, title: title, owner: artist)
+        }
         if uri.hasPrefix("spotify:") { return try await SpotifyAPI.shared.album(uri: uri) }
         if uri.hasPrefix("am-album:"), let id = UInt64(uri.dropFirst("am-album:".count)) {
             return AppleMusicSource.albumDetail(persistentID: id)

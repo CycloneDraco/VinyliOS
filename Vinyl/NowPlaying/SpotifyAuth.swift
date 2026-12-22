@@ -38,7 +38,7 @@ final class SpotifyAuth: NSObject, ObservableObject {
     private var tokens: SpotifyTokens? {
         didSet {
             isConnected = tokens != nil
-            canReadLibrary = tokens?.scope?.split(separator: " ").contains("user-library-read") ?? false
+            canReadLibrary = Self.coversLibrary(tokens?.scope)
             SpotifyTokenStore.save(tokens)
         }
     }
@@ -54,9 +54,14 @@ final class SpotifyAuth: NSObject, ObservableObject {
             tokens = saved
             // (didSet doesn't run for assignments in the class's own initializer.)
             isConnected = true
-            canReadLibrary = saved.scope?.split(separator: " ").contains("user-library-read") ?? false
+            canReadLibrary = Self.coversLibrary(saved.scope)
         }
         accountName = UserDefaults.standard.string(forKey: "spotifyAccountName")
+    }
+
+    private static func coversLibrary(_ scope: String?) -> Bool {
+        let granted = Set((scope ?? "").split(separator: " "))
+        return granted.isSuperset(of: ["user-library-read", "playlist-read-private"])
     }
 
     // MARK: Login

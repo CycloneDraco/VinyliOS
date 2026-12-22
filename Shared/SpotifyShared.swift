@@ -10,7 +10,10 @@ enum SpotifyConfig {
         "user-read-playback-state",
         "user-read-currently-playing",
         "user-modify-playback-state",
-        "user-library-read", // saved albums, for the Crate
+        // For the Crate: saved albums and playlists.
+        "user-library-read",
+        "playlist-read-private",
+        "playlist-read-collaborative",
     ]
 }
 
